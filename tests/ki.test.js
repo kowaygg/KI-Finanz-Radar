@@ -232,3 +232,32 @@ test('Bewertung: bis zu 5 Stichpunkte, zu wenig Stoff wird als Kurzmeldung marki
   assert.deepEqual(ergebnis.get('b').kurz, ['Nur ein Punkt']);
   assert.equal(ergebnis.get('b').wenigInfo, true);
 });
+
+test('Kette: alle Gemini-Modelle abgeschaltet → sucht selbst aktuelle Flash-Modelle', async () => {
+  const holen = async (url) => {
+    if (url.includes('/models?')) {
+      return antwortVon(200, { models: [
+        { name: 'models/gemini-9.0-flash', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-9.0-flash-image', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/text-embedding-9', supportedGenerationMethods: ['embedContent'] },
+      ] });
+    }
+    if (url.includes('/models/gemini-9.0-flash:')) return antwortVon(200, { candidates: [{ content: { parts: [{ text: '{"ok":2}' }] } }] });
+    return antwortVon(404, {});
+  };
+  const kette = ketteErstellen(kiEinstellungen, { umgebung: { G: 'x' }, holen });
+  const r = await kette.fragen('a', 'b');
+  assert.equal(r.modell, 'gemini-9.0-flash');
+  assert.ok(kette.protokoll.some((p) => p.modell === 'Modellsuche' && p.ok));
+  // Die Einstellungen selbst bleiben unverändert.
+  assert.deepEqual(kiEinstellungen.kette[0].modelle, ['alt', 'neu']);
+});
+
+test('Gemini-Ersatz: neueste zuerst, stabil vor Vorschau, Bild-/Sprachmodelle nie', async () => {
+  const { geminiErsatzAuswaehlen } = await import('../src/ki/kette.js');
+  const m = (name) => ({ name: `models/${name}`, supportedGenerationMethods: ['generateContent'] });
+  const auswahl = geminiErsatzAuswaehlen([
+    m('gemini-4.0-flash-lite'), m('gemini-4.5-flash-preview-05'), m('gemini-4.5-flash'), m('gemini-4.5-flash-tts'), m('gemini-4.5-pro'),
+  ], ['gemini-4.0-flash-lite']);
+  assert.deepEqual(auswahl, ['gemini-4.5-flash', 'gemini-4.5-flash-preview-05']);
+});

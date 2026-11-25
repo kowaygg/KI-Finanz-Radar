@@ -4,7 +4,8 @@ name: Abruf
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Nicht zur vollen Viertelstunde: dann ist GitHub am vollsten und verzögert geplante Läufe am stärksten.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,8 +17,8 @@ concurrency:
 
 jobs:
   abruf:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
     permissions:
       contents: read
       pages: write
@@ -100,6 +101,27 @@ jobs:
         with:
           path: public
 
+      # GitHub meldet hier ab und zu „Fetching artifact metadata failed“ (Störung bei GitHub, nicht bei uns).
+      # Dann nach einer Pause bis zu zwei weitere Versuche – erst wenn alle scheitern, gilt der Lauf als fehlgeschlagen.
       - name: Auf GitHub Pages veröffentlichen
         id: veroeffentlichen
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Kurz warten (2. Versuch)
+        if: steps.veroeffentlichen.outcome == 'failure'
+        run: sleep 60
+
+      - name: Auf GitHub Pages veröffentlichen (2. Versuch)
+        id: versuch2
+        if: steps.veroeffentlichen.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Länger warten (3. Versuch)
+        if: steps.versuch2.outcome == 'failure'
+        run: sleep 180
+
+      - name: Auf GitHub Pages veröffentlichen (3. Versuch)
+        if: steps.versuch2.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

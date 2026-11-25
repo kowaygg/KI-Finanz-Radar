@@ -75,3 +75,23 @@ test('Mittagspause (Tokio) und Frühschluss vor der Pause (Hongkong)', () => {
   assert.equal(danach.offen, false);
   assert.equal(danach.oeffnet.toISOString(), '2027-01-01T01:30:00.000Z');
 });
+
+test('Feiertage werden für künftige Jahre automatisch berechnet', async () => {
+  const { ostersonntag, regelFeiertage, istFeiertag } = await import('../public/zeit.js');
+  assert.equal(ostersonntag(2030).toISOString().slice(0, 10), '2030-04-21');
+  assert.equal(ostersonntag(2035).toISOString().slice(0, 10), '2035-03-25');
+  const de = regelFeiertage('de', 2030).feiertage;
+  assert.ok(de.has('2030-04-19') && de.has('2030-04-22') && de.has('2030-12-24'));
+  const us = regelFeiertage('us', 2030);
+  assert.ok(us.feiertage.has('2030-11-28')); // Thanksgiving
+  assert.equal(us.fruehschluss['2030-11-29'], '13:00');
+  assert.ok(regelFeiertage('us', 2028).feiertage.has('2028-07-04'));
+  assert.ok(regelFeiertage('uk', 2032).feiertage.has('2032-12-27')); // 25.12. Samstag → Montag
+  // Eingetragene Jahre haben Vorrang, sonst greift die Regel
+  const xetraRegel = { ...xetra, regel: 'de' };
+  assert.equal(istFeiertag(xetraRegel, '2026-04-03'), false); // 2026 ist eingetragen (ohne Karfreitag in dieser Testliste)
+  assert.equal(istFeiertag(xetraRegel, '2031-04-11'), true); // Karfreitag 2031 per Regel
+  const s = boersenStatus(xetraRegel, new Date('2031-04-11T10:00:00Z'));
+  assert.equal(s.offen, false);
+  assert.equal(s.feiertag, true);
+});

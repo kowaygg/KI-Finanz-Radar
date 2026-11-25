@@ -49,10 +49,93 @@ function tagPlus(datumText, tage) {
   return d.toISOString().slice(0, 10);
 }
 
+// ---------- Feiertage für jedes Jahr ----------
+// Steht für ein Jahr nichts in config/boersen.json, rechnet 'regel' (de/us/uk/fr) die Feiertage selbst aus.
+// So stimmt der Börsenstatus auch in künftigen Jahren ohne Pflege. Eingetragene Jahre haben immer Vorrang.
+
+const iso = (d) => d.toISOString().slice(0, 10);
+const utc = (j, m, t) => new Date(Date.UTC(j, m - 1, t));
+
+// Ostersonntag (gregorianisch, Gauß/Meeus)
+export function ostersonntag(j) {
+  const a = j % 19, b = Math.floor(j / 100), c = j % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const monat = Math.floor((h + l - 7 * m + 114) / 31);
+  return utc(j, monat, ((h + l - 7 * m + 114) % 31) + 1);
+}
+
+const plusTage = (d, n) => new Date(d.getTime() + n * 86400000);
+// n-ter Wochentag im Monat (n = -1: letzter)
+function nterWochentag(j, m, wochentag, n) {
+  if (n > 0) { const erster = utc(j, m, 1); return plusTage(erster, ((wochentag - erster.getUTCDay() + 7) % 7) + (n - 1) * 7); }
+  const letzter = utc(j, m + 1, 0);
+  return plusTage(letzter, -((letzter.getUTCDay() - wochentag + 7) % 7));
+}
+// US-Regel: Samstag → Freitag davor, Sonntag → Montag danach
+const usBeobachtet = (d) => (d.getUTCDay() === 6 ? plusTage(d, -1) : d.getUTCDay() === 0 ? plusTage(d, 1) : d);
+const werktag = (d) => d.getUTCDay() !== 0 && d.getUTCDay() !== 6;
+
+export function regelFeiertage(regel, j) {
+  const ostern = ostersonntag(j);
+  const karfreitag = plusTage(ostern, -2);
+  const ostermontag = plusTage(ostern, 1);
+  const tage = [];
+  const frueh = {};
+  if (regel === 'de') tage.push(utc(j, 1, 1), karfreitag, ostermontag, utc(j, 5, 1), utc(j, 12, 24), utc(j, 12, 25), utc(j, 12, 26), utc(j, 12, 31));
+  if (regel === 'fr') {
+    tage.push(utc(j, 1, 1), karfreitag, ostermontag, utc(j, 5, 1), utc(j, 12, 25), utc(j, 12, 26));
+    for (const d of [utc(j, 12, 24), utc(j, 12, 31)]) frueh[iso(d)] = '14:05';
+  }
+  if (regel === 'uk') {
+    // Weihnachten/2. Feiertag/Neujahr am Wochenende → Ersatztag am nächsten Werktag
+    const neujahr = utc(j, 1, 1);
+    tage.push(werktag(neujahr) ? neujahr : nterWochentag(j, 1, 1, 1));
+    tage.push(karfreitag, ostermontag, nterWochentag(j, 5, 1, 1), nterWochentag(j, 5, 1, -1), nterWochentag(j, 8, 1, -1));
+    const w1 = utc(j, 12, 25), w2 = utc(j, 12, 26);
+    if (werktag(w1) && werktag(w2)) tage.push(w1, w2);
+    else if (w1.getUTCDay() === 6) tage.push(plusTage(w1, 2), plusTage(w1, 3)); // Sa/So → Mo/Di
+    else if (w1.getUTCDay() === 0) tage.push(plusTage(w1, 1), plusTage(w1, 2)); // So/Mo → Mo + Di
+    else tage.push(w1, plusTage(w1, 3)); // Fr/Sa → Fr + Mo
+    for (const d of [utc(j, 12, 24), utc(j, 12, 31)]) frueh[iso(d)] = '12:30';
+  }
+  if (regel === 'us') {
+    const neujahr = utc(j, 1, 1);
+    if (neujahr.getUTCDay() !== 6) tage.push(usBeobachtet(neujahr)); // Samstag: kein Ersatztag im Vorjahr
+    const unabh = utc(j, 7, 4), thanksgiving = nterWochentag(j, 11, 4, 4), weihnachten = utc(j, 12, 25);
+    tage.push(nterWochentag(j, 1, 1, 3), nterWochentag(j, 2, 1, 3), karfreitag, nterWochentag(j, 5, 1, -1),
+      usBeobachtet(utc(j, 6, 19)), usBeobachtet(unabh), nterWochentag(j, 9, 1, 1), thanksgiving, usBeobachtet(weihnachten));
+    frueh[iso(plusTage(thanksgiving, 1))] = '13:00';
+    if (werktag(utc(j, 12, 24)) && werktag(weihnachten)) frueh[iso(utc(j, 12, 24))] = '13:00';
+    if (werktag(utc(j, 7, 3)) && werktag(unabh)) frueh[iso(utc(j, 7, 3))] = '13:00';
+  }
+  const feiertage = new Set(tage.filter(werktag).map(iso));
+  for (const tag of Object.keys(frueh)) if (feiertage.has(tag) || !werktag(new Date(`${tag}T00:00:00Z`))) delete frueh[tag];
+  return { feiertage, fruehschluss: frueh };
+}
+
+// Eingetragene Jahre gelten, sonst die Regel (falls vorhanden).
+function jahrEingetragen(boerse, jahr) {
+  return [...(boerse.feiertage || []), ...Object.keys(boerse.fruehschluss || {})].some((d) => d.startsWith(`${jahr}-`));
+}
+
+export function istFeiertag(boerse, datumText) {
+  if ((boerse.feiertage || []).includes(datumText)) return true;
+  const jahr = Number(datumText.slice(0, 4));
+  return Boolean(boerse.regel) && !jahrEingetragen(boerse, jahr) && regelFeiertage(boerse.regel, jahr).feiertage.has(datumText);
+}
+
+export function fruehschlussAm(boerse, datumText) {
+  if (boerse.fruehschluss?.[datumText]) return boerse.fruehschluss[datumText];
+  const jahr = Number(datumText.slice(0, 4));
+  if (!boerse.regel || jahrEingetragen(boerse, jahr)) return null;
+  return regelFeiertage(boerse.regel, jahr).fruehschluss[datumText] || null;
+}
+
 function handelstag(boerse, datumText) {
   const [j, m, t] = datumText.split('-').map(Number);
   const wochentag = new Date(Date.UTC(j, m - 1, t)).getUTCDay();
-  return wochentag !== 0 && wochentag !== 6 && !(boerse.feiertage || []).includes(datumText);
+  return wochentag !== 0 && wochentag !== 6 && !istFeiertag(boerse, datumText);
 }
 
 // Ergebnis: { offen: true, schliesst: Date, mittagspause? } oder { offen: false, oeffnet: Date, mittagspause?, feiertag? }
@@ -62,8 +145,8 @@ export function boersenStatus(boerse, jetzt = new Date()) {
   if (handelstag(boerse, heute)) {
     const z = (uhr) => zeitpunktInZone(heute, uhr, boerse.zeitzone);
     const auf = z(boerse.oeffnung);
-    const zu = z(boerse.fruehschluss?.[heute] || boerse.schluss);
-    const fruehschluss = Boolean(boerse.fruehschluss?.[heute]);
+    const zu = z(fruehschlussAm(boerse, heute) || boerse.schluss);
+    const fruehschluss = Boolean(fruehschlussAm(boerse, heute));
     const pauseVon = boerse.pause ? z(boerse.pause.von) : null;
     const pauseBis = boerse.pause ? z(boerse.pause.bis) : null;
     const mitPause = pauseVon && pauseBis && zu > pauseVon;
@@ -75,7 +158,7 @@ export function boersenStatus(boerse, jetzt = new Date()) {
   for (let i = 1; i <= 10; i++) {
     const tag = tagPlus(heute, i);
     if (handelstag(boerse, tag)) {
-      return { offen: false, oeffnet: zeitpunktInZone(tag, boerse.oeffnung, boerse.zeitzone), feiertag: (boerse.feiertage || []).includes(heute) };
+      return { offen: false, oeffnet: zeitpunktInZone(tag, boerse.oeffnung, boerse.zeitzone), feiertag: istFeiertag(boerse, heute) };
     }
   }
   return { offen: false, oeffnet: null };

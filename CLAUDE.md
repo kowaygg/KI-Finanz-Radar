@@ -290,3 +290,10 @@ VORGEHEN
 - Dependabot hat einen PR für eine Action-Aktualisierung geöffnet → bei der monatlichen Wartung prüfen (nicht ungeprüft übernehmen)
 - Mistral-/OpenRouter-Konten noch nicht angelegt (Kette: Gemini → Groq)
 - Ersatz-Kursquelle finden (Stooq-CSV liefert 404); Yahoo-Nutzungsbedingungen prüfen
+- 0.10.1 (25.11.2026, Langzeit-Wartung auf Wunsch Alexander: „soll für Jahre ohne Nachbearbeitung laufen“):
+  - Befund: GitHub startete den Abruf zeitweise nur alle ~9 Std. und `deploy-pages` scheiterte immer wieder mit „Fetching artifact metadata failed“ (Störung bei GitHub) → App zeigte ~20 Std. nichts Neues.
+  - Veröffentlichen mit bis zu 3 Versuchen (Pause 1 bzw. 3 Min.); Abruf-Zeitplan auf Minute 7/22/37/52 (nicht zur vollen Viertelstunde); alle Abläufe auf `ubuntu-latest` (keine Abschaltfrist eines festen Images).
+  - Neuer Ablauf `lebenszeichen.yml` (1. + 15. jedes Monats): kleiner Commit `lebenszeichen.txt` + alle geplanten Abläufe einschalten → 60-Tage-Abschaltung sicher verhindert (zusätzlich zum Selbstcheck).
+  - KI: Sind alle eingetragenen Gemini-Modelle abgeschaltet (404), sucht die App selbst die aktuellen Flash-Modelle (`geminiErsatzAuswaehlen`); überlastete Modelle (503) werden im Lauf nicht erneut gefragt.
+  - Börsen: `regel` (de/us/uk/fr) berechnet Feiertage + Frühschlüsse für jedes Jahr (Ostern usw.); eingetragene Jahre haben Vorrang. Asien ohne Regel → Selbstcheck-Bereich „Kalender“ erinnert (auch bei < 3 kommenden Terminen).
+  - Bleibt als Restrisiko (nicht kostenlos/automatisch lösbar): GitHub-Zeitplan kann sich verzögern (echte 15 Min. nur mit externem Auslöser, z. B. cron-job.org + Token); Yahoo-Kurse inoffiziell; Termine (EZB/Fed) müssen weiter gepflegt werden; Dependabot-PRs für Actions werden nicht automatisch übernommen.

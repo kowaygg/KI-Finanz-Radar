@@ -152,7 +152,7 @@ async function repoPruefen() {
 async function aktivHalten() {
   if (!TOKEN) return { bereich: 'Geplante Abläufe', ampel: 'grau', text: 'nur online prüfbar (lokaler Test)', anleitung: '' };
   const ergebnisse = [];
-  for (const datei of ['abruf.yml', 'waechter.yml', 'selbstcheck.yml']) {
+  for (const datei of ['abruf.yml', 'waechter.yml', 'selbstcheck.yml', 'lebenszeichen.yml']) {
     const antwort = await github(`/actions/workflows/${datei}/enable`, { method: 'PUT' });
     ergebnisse.push(`${datei.replace('.yml', '')} ${antwort.ok ? '✓' : `✗ (HTTP ${antwort.status})`}`);
   }
@@ -162,6 +162,26 @@ async function aktivHalten() {
     ampel: fehler ? 'gelb' : 'gruen',
     text: `aktiv gehalten: ${ergebnisse.join(', ')}`,
     anleitung: fehler ? 'Im Repo unter „Actions“ prüfen, ob „Abruf“ eingeschaltet ist (sonst „Enable workflow“ klicken).' : '',
+  };
+}
+
+// Termine und Asien-Feiertage lassen sich nicht ausrechnen – rechtzeitig erinnern, bevor sie ausgehen.
+async function kalenderPruefen() {
+  const { termine = [] } = await json('config/termine.json');
+  const { boersen = [] } = await json('config/boersen.json');
+  const kommend = termine.filter((t) => Date.parse(t.zeit) > jetzt.getTime()).length;
+  const naechstesJahr = jetzt.getUTCFullYear() + (jetzt.getUTCMonth() >= 9 ? 1 : 0); // ab Oktober schon fürs nächste Jahr
+  const ohneFeiertage = boersen
+    .filter((b) => !b.regel && !(b.feiertage || []).some((d) => d.startsWith(`${naechstesJahr}-`)))
+    .map((b) => b.name);
+  const punkte = [];
+  if (kommend < 3) punkte.push(`nur noch ${kommend} kommende Termine`);
+  if (ohneFeiertage.length) punkte.push(`Feiertage ${naechstesJahr} fehlen: ${ohneFeiertage.join(', ')}`);
+  return {
+    bereich: 'Kalender',
+    ampel: punkte.length ? 'gelb' : 'gruen',
+    text: punkte.length ? punkte.join('; ') : `${kommend} kommende Termine, Feiertage ${naechstesJahr} vorhanden`,
+    anleitung: punkte.length ? 'Bei der Monatswartung config/termine.json bzw. die Asien-Feiertage in config/boersen.json ergänzen (Claude Code: „Wartung starten“).' : '',
   };
 }
 
@@ -180,6 +200,7 @@ const bereiche = [
   kontingentAmpel(status?.ki),
   await sicher('Sicherheit', sicherheitPruefen),
   await sicher('Repo-Größe', repoPruefen),
+  await sicher('Kalender', kalenderPruefen),
   await sicher('Geplante Abläufe', aktivHalten),
 ];
 const gesamt = gesamtAmpel(bereiche);
